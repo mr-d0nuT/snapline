@@ -24,6 +24,7 @@
   - Floating translucent desktop shelf (`FloatingShelfPanel` + `ShelfOverlayView`) with always-visible mode, vertical height slider (`0–100%`), free horizontal positioning with overlap/z-ordering, and dynamic drag-drop target.
   - Automatic on-device OCR (`Vision`), unified previews (`PDFKit`, `QuickLookThumbnailing`, `AVAssetImageGenerator`, `ImageIO`, `LinkPresentation`), clipboard monitor with private/secret handling, `ScreenCaptureKit` window capture, title-bar drag capture + Accessibility position restore, smart 1-click return (`SourceOpener`), and local notifications (`UNUserNotificationCenter`).
   - Interactive SceneKit **3D Done Spike** (`Spike3DView`) and companion **Workspace Window** (`NavigationSplitView`).
+  - **Phase 2 media & productivity tools** (`MediaTools.swift`, `Localization.swift`): inline **Markup** editor (pen, highlighter, arrow, rectangle, ellipse, text stamp), **AVKit Video Trim** with `AVAssetExportSession`, **multi-select** (`Shift`/`Cmd`-click) with floating batch action bar, and native `.lproj` localization (**English, Español, Català, 简体中文**).
 - **`ChromeExtension/` & `NativeHost/`**: Manifest V3 extension with `<video>` player auto-crop and atomic stdio native messaging (`app.snapline.capture`).
 
 ## Build & Verify

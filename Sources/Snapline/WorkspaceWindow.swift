@@ -17,23 +17,33 @@ struct WorkspaceWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .bottom) {
-                if let toast = model.statusBanner {
-                    Text(toast)
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .snapGlass(cornerRadius: 18)
-                        .padding(.bottom, 16)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                VStack(spacing: 8) {
+                    if !model.selectedIDs.isEmpty {
+                        batchActionBar
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    if let toast = model.statusBanner {
+                        Text(toast)
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .snapGlass(cornerRadius: 18)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
+                .padding(.bottom, 16)
             }
             .animation(.easeOut(duration: 0.18), value: model.statusBanner)
+            .animation(.easeOut(duration: 0.18), value: model.selectedIDs)
         }
+        .id(model.language)
         .sheet(isPresented: $model.showAddSheet) { AddItemSheet(model: model) }
         .sheet(isPresented: $model.showSettingsSheet) { SettingsSheet(model: model) }
         .sheet(isPresented: $model.showWindowPicker) { WindowPickerSheet(model: model) }
         .sheet(isPresented: $model.showChromeGuide) { ChromeGuideSheet(model: model) }
         .sheet(item: $model.editingItem) { item in EditItemSheet(model: model, item: item) }
+        .sheet(item: $model.markupItem) { item in MarkupSheet(model: model, item: item) }
+        .sheet(item: $model.trimItem) { item in VideoTrimSheet(model: model, item: item) }
         .alert("Snapline", isPresented: Binding(
             get: { model.errorBanner != nil },
             set: { if !$0 { model.errorBanner = nil } }
@@ -64,7 +74,7 @@ struct WorkspaceWindowView: View {
                         model.selectedTab = tab
                     } label: {
                         HStack {
-                            Label(tab.label, systemImage: tab.symbol)
+                            Label(L(tab.label), systemImage: tab.symbol)
                             Spacer()
                             if let count = badgeCount(for: tab), count > 0 {
                                 Text("\(count)")
@@ -92,21 +102,21 @@ struct WorkspaceWindowView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Button { model.showWindowPicker = true } label: {
-                    Label("Capture Window…", systemImage: "macwindow.badge.plus")
+                    Label(L("Capture App Window"), systemImage: "macwindow.badge.plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, 4)
 
                 Button { model.showChromeGuide = true } label: {
-                    Label("Connect Chrome…", systemImage: "puzzlepiece.extension")
+                    Label(L("Connect Chrome"), systemImage: "puzzlepiece.extension")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, 4)
 
                 Button { model.showSettingsSheet = true } label: {
-                    Label("Settings…", systemImage: "gearshape")
+                    Label(L("Settings…"), systemImage: "gearshape")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
@@ -159,13 +169,13 @@ struct WorkspaceWindowView: View {
 
             Spacer()
 
-            Button("Show on Desktop") { model.onRevealShelf?() }
+            Button(L("Show on Desktop")) { model.onRevealShelf?() }
                 .buttonStyle(.bordered)
 
             Button {
                 model.showAddSheet = true
             } label: {
-                Label("Add", systemImage: "plus")
+                Label(L("Add"), systemImage: "plus")
             }
             .buttonStyle(.borderedProminent)
             .tint(SnapTheme.accent)
@@ -189,7 +199,7 @@ struct WorkspaceWindowView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 ForEach(ShelfFilter.allCases) { filter in
-                    Button(filter.label) { model.activeFilter = filter }
+                    Button(L(filter.label)) { model.activeFilter = filter }
                         .buttonStyle(.plain)
                         .font(.system(size: 11.5, weight: model.activeFilter == filter ? .semibold : .regular))
                         .padding(.horizontal, 10)
@@ -201,11 +211,11 @@ struct WorkspaceWindowView: View {
                 }
                 Spacer()
                 if !model.filteredActiveItems.isEmpty {
-                    Button("Archive All") {
+                    Button(L("Archive All")) {
                         model.archive(model.filteredActiveItems.map(\.id))
                     }
                     .buttonStyle(.borderless)
-                    Button("Delete All", role: .destructive) {
+                    Button(L("Delete All"), role: .destructive) {
                         model.delete(model.filteredActiveItems.map(\.id))
                     }
                     .buttonStyle(.borderless)
@@ -247,10 +257,45 @@ struct WorkspaceWindowView: View {
         }
     }
 
+    private var batchActionBar: some View {
+        let ids = Array(model.selectedIDs)
+        return HStack(spacing: 10) {
+            Text(String(format: L("%d selected"), ids.count))
+                .font(.system(size: 12, weight: .bold).monospacedDigit())
+            Divider().frame(height: 16)
+            Button(L("Select All")) { model.selectAllVisible() }.buttonStyle(.borderless)
+            Button(L("Pin")) { model.togglePin(ids, pinned: true) }.buttonStyle(.borderless)
+            if !model.tags.isEmpty {
+                Menu(L("Tag")) {
+                    Button(L("None")) { model.assignTag(nil, to: ids) }
+                    Divider()
+                    ForEach(model.tags) { tag in
+                        Button(tag.name) { model.assignTag(tag.id, to: ids) }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+            Button(L("Archive")) { model.archive(ids) }.buttonStyle(.borderedProminent).tint(SnapTheme.accent)
+            Button(L("Delete"), role: .destructive) { model.delete(ids) }.buttonStyle(.bordered)
+            Button { model.clearSelection() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .snapGlass(cornerRadius: 20)
+    }
+
     private var listPage: some View {
         List {
             ForEach(model.filteredActiveItems) { item in
+                let selected = model.selectedIDs.contains(item.id)
                 HStack(spacing: 12) {
+                    Button { model.toggleSelection(item.id) } label: {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected ? SnapTheme.accent : .secondary)
+                    }
+                    .buttonStyle(.plain)
+
                     Group {
                         if let img = model.previewImage(for: item) {
                             Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
@@ -285,8 +330,14 @@ struct WorkspaceWindowView: View {
                             .lineLimit(1)
                     }
                     Spacer()
-                    Button("Open") { model.open(item) }.buttonStyle(.bordered)
-                    Button("Done") { model.archive([item.id]) }.buttonStyle(.borderedProminent).tint(SnapTheme.accent)
+                    if [.screenshot, .image, .appWindow].contains(item.kind), model.previewImage(for: item) != nil {
+                        Button(L("Markup")) { model.markupItem = item }.buttonStyle(.bordered)
+                    }
+                    if item.kind == .recording, item.fileURL != nil {
+                        Button(L("Trim Video")) { model.trimItem = item }.buttonStyle(.bordered)
+                    }
+                    Button(L("Open")) { model.open(item) }.buttonStyle(.bordered)
+                    Button(L("Done")) { model.archive([item.id]) }.buttonStyle(.borderedProminent).tint(SnapTheme.accent)
                     Button { model.editingItem = item } label: { Image(systemName: "ellipsis") }.buttonStyle(.borderless)
                 }
                 .padding(.vertical, 4)
@@ -298,10 +349,10 @@ struct WorkspaceWindowView: View {
         VStack(spacing: 0) {
             HStack {
                 Picker("Group by", selection: $model.archiveGrouping) {
-                    Text("Day").tag(ArchiveGrouping.day)
-                    Text("Week").tag(ArchiveGrouping.week)
-                    Text("Month").tag(ArchiveGrouping.month)
-                    Text("Tag").tag(ArchiveGrouping.tag)
+                    Text(L("Day")).tag(ArchiveGrouping.day)
+                    Text(L("Week")).tag(ArchiveGrouping.week)
+                    Text(L("Month")).tag(ArchiveGrouping.month)
+                    Text(L("Tag")).tag(ArchiveGrouping.tag)
                 }
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 320)
@@ -323,7 +374,7 @@ struct WorkspaceWindowView: View {
                                     }
                                 }
                                 Spacer()
-                                Button("Restore") { model.restore([item.id]) }.buttonStyle(.bordered)
+                                Button(L("Restore")) { model.restore([item.id]) }.buttonStyle(.bordered)
                                 Button(role: .destructive) { model.delete([item.id]) } label: {
                                     Image(systemName: "trash")
                                 }.buttonStyle(.borderless)
@@ -678,13 +729,23 @@ struct SettingsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Snapline Settings").font(.title2.bold())
+            Text(L("Snapline Settings")).font(.title2.bold())
 
-            GroupBox("Desktop Shelf") {
+            GroupBox(L("Language")) {
+                Picker(L("Language"), selection: $model.language) {
+                    ForEach(SnapLanguage.allCases) { lang in
+                        Text(lang.label).tag(lang)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(6)
+            }
+
+            GroupBox(L("Desktop Shelf")) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Toggle("Always show shelf on desktop", isOn: $model.alwaysVisible)
+                    Toggle(L("Always show shelf on desktop"), isOn: $model.alwaysVisible)
                     HStack {
-                        Text("Vertical position")
+                        Text(L("Vertical position"))
                         Slider(value: $model.verticalPosition, in: 0...1)
                         Text("\(Int((model.verticalPosition * 100).rounded()))%")
                             .monospacedDigit()
@@ -694,11 +755,11 @@ struct SettingsSheet: View {
                 .padding(6)
             }
 
-            GroupBox("Done Spike Workday Window") {
+            GroupBox(L("Done Spike Workday Window")) {
                 HStack(spacing: 16) {
                     Stepper("Start: \(String(format: "%02d:00", startHour))", value: $startHour, in: 0...23)
                     Stepper("End: \(String(format: "%02d:00", endHour))", value: $endHour, in: 0...23)
-                    Toggle("Next day", isOn: $endsNextDay)
+                    Toggle(L("Next day"), isOn: $endsNextDay)
                 }
                 .padding(6)
                 .onChange(of: startHour) { _, _ in pushSchedule() }
@@ -706,7 +767,7 @@ struct SettingsSheet: View {
                 .onChange(of: endsNextDay) { _, _ in pushSchedule() }
             }
 
-            GroupBox("Tags") {
+            GroupBox(L("Tags")) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         TextField("New tag name…", text: $newTagName).textFieldStyle(.roundedBorder)

@@ -91,6 +91,13 @@ final class SnaplineAppModel: ObservableObject {
     @Published var draggingItemID: UUID?
     @Published var statusBanner: String?
     @Published var errorBanner: String?
+    @Published var language: SnapLanguage {
+        didSet { SnapLanguage.current = language }
+    }
+    @Published var selectedIDs: Set<UUID> = []
+    @Published var markupItem: SnapItem?
+    @Published var trimItem: SnapItem?
+
     @Published var showAddSheet = false
     @Published var showSettingsSheet = false
     @Published var showWindowPicker = false
@@ -121,6 +128,7 @@ final class SnaplineAppModel: ObservableObject {
         self.previewsDirectory = base.appendingPathComponent("Previews", isDirectory: true)
         self.inboxDirectory = base.appendingPathComponent("Inbox", isDirectory: true)
 
+        self.language = SnapLanguage.current
         self.alwaysVisible = UserDefaults.standard.bool(forKey: "snapline.alwaysVisible")
         self.verticalPosition = ShelfGeometry.clampNormalized(
             UserDefaults.standard.object(forKey: "snapline.verticalPosition") as? Double ?? 0
@@ -340,12 +348,66 @@ final class SnaplineAppModel: ObservableObject {
         perform { try store?.placeItem(id, normalizedX: normalizedX) }
     }
 
+    func togglePin(_ ids: [UUID], pinned: Bool) {
+        perform { try store?.setPinned(ids, pinned: pinned) }
+    }
+
     func togglePin(_ item: SnapItem) {
         perform { try store?.setPinned([item.id], pinned: !item.pinned) }
     }
 
+    func toggleSelection(_ id: UUID) {
+        if !selectedIDs.insert(id).inserted {
+            selectedIDs.remove(id)
+        }
+    }
+
+    func selectAllVisible() {
+        selectedIDs = Set(filteredActiveItems.map(\.id))
+    }
+
+    func clearSelection() {
+        selectedIDs.removeAll()
+    }
+
+    func replacePreviewImage(for item: SnapItem, with pngData: Data) {
+        guard let newPreview = writePreview(pngData) else { return }
+        if let old = item.previewFilename {
+            previewCache.removeValue(forKey: old)
+            try? FileManager.default.removeItem(at: previewsDirectory.appendingPathComponent(old))
+        }
+        var updated = item
+        updated.previewFilename = newPreview
+        perform { try store?.update(updated) }
+        Task {
+            let ocr = await OCRService.extractText(from: pngData)
+            self.perform { try self.store?.updateOCRText(for: item.id, text: ocr) }
+        }
+        toast("Saved markup")
+    }
+
+    func replaceVideoFile(for item: SnapItem, with trimmedURL: URL) async {
+        let previewData = await ThumbnailService.generatePreviewPNG(for: trimmedURL)
+        let newPreview = previewData.flatMap { writePreview($0) }
+        if let old = item.previewFilename {
+            previewCache.removeValue(forKey: old)
+        }
+        var updated = item
+        updated.source = .file(path: trimmedURL.path)
+        if let newPreview { updated.previewFilename = newPreview }
+        perform { try store?.update(updated) }
+        toast("Saved trimmed video")
+    }
+
+    func assignTag(_ tagID: UUID?, to ids: [UUID]) {
+        perform { try store?.assignTag(tagID, to: ids) }
+    }
+
     func archive(_ ids: [UUID]) {
-        for id in ids { NotificationService.cancel(id) }
+        for id in ids {
+            NotificationService.cancel(id)
+            selectedIDs.remove(id)
+        }
         perform { try store?.archive(ids) }
         toast(ids.count == 1 ? "Moved to archive & Done Spike" : "Archived \(ids.count) items")
     }
@@ -358,6 +420,7 @@ final class SnaplineAppModel: ObservableObject {
 
     func delete(_ ids: [UUID]) {
         for id in ids {
+            selectedIDs.remove(id)
             if ephemeralSecrets.contains(where: { $0.id == id }) {
                 ephemeralSecrets.removeAll { $0.id == id }
                 secretValues.removeValue(forKey: id)

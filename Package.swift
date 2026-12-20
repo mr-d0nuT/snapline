@@ -16,7 +16,8 @@ let package = Package(
         .executableTarget(
             name: "Snapline",
             dependencies: ["SnaplineCore"],
-            path: "Sources/Snapline"
+            path: "Sources/Snapline",
+            exclude: ["Resources"]
         ),
         .executableTarget(
             name: "SnaplineCoreChecks",

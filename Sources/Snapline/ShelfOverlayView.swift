@@ -120,6 +120,9 @@ struct ShelfItemCard: View {
         return ShelfGeometry.cardSize(forAspectWidth: 16, height: 10, compact: compact)
     }
     private var itemTag: TagCategory? { model.tag(for: item) }
+    private var isSelected: Bool { model.selectedIDs.contains(item.id) }
+    private var canMarkup: Bool { [.screenshot, .image, .appWindow].contains(item.kind) && model.previewImage(for: item) != nil }
+    private var canTrim: Bool { item.kind == .recording && item.fileURL != nil }
 
     var body: some View {
         VStack(spacing: -8) {
@@ -168,7 +171,17 @@ struct ShelfItemCard: View {
                 .background(itemTag.map { Color(rgbHex: $0.colorHex, opacity: 0.88) } ?? Color.primary.opacity(0.06))
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .snapGlass(cornerRadius: 12, selected: hovering)
+            .snapGlass(cornerRadius: 12, selected: hovering || isSelected)
+            .overlay(alignment: .topTrailing) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, SnapTheme.accent)
+                        .font(.system(size: 16, weight: .semibold))
+                        .padding(6)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         .offset(x: dragOffset.width, y: 0)
         .rotationEffect(
@@ -178,7 +191,17 @@ struct ShelfItemCard: View {
         .scaleEffect(hovering ? 1.03 : 1.0)
         .animation(.easeOut(duration: 0.14), value: hovering)
         .onHover { hovering = $0 }
-        .onTapGesture { model.open(item) }
+        .onTapGesture {
+            let flags = NSEvent.modifierFlags
+            if flags.contains(.shift) || flags.contains(.command) {
+                model.toggleSelection(item.id)
+            } else if isSelected && model.selectedIDs.count > 1 {
+                model.clearSelection()
+            } else {
+                model.clearSelection()
+                model.open(item)
+            }
+        }
         .gesture(
             DragGesture(minimumDistance: 6)
                 .onChanged { value in
@@ -193,22 +216,31 @@ struct ShelfItemCard: View {
                 }
         )
         .contextMenu {
-            Button("Open Source") { model.open(item) }
-            Button("Copy") { model.copy(item) }
-            Button(item.pinned ? "Unpin" : "Pin") { model.togglePin(item) }
-            Button("Edit…") { model.editingItem = item }
+            let groupIDs = isSelected && model.selectedIDs.count > 1 ? Array(model.selectedIDs) : [item.id]
+            Button(L("Open Source")) { model.open(item) }
+            Button(L("Copy")) { model.copy(item) }
+            if canMarkup {
+                Button(L("Markup…")) { model.markupItem = item }
+            }
+            if canTrim {
+                Button(L("Trim Video…")) { model.trimItem = item }
+            }
+            Button(item.pinned ? L("Unpin") : L("Pin")) {
+                model.togglePin(groupIDs, pinned: !item.pinned)
+            }
+            Button(L("Edit…")) { model.editingItem = item }
             Divider()
             if !model.tags.isEmpty {
-                Menu("Tag") {
-                    Button("None") { model.assignTag(nil, to: item.id) }
+                Menu(L("Tag")) {
+                    Button(L("None")) { model.assignTag(nil, to: groupIDs) }
                     Divider()
                     ForEach(model.tags) { tag in
-                        Button(tag.name) { model.assignTag(tag.id, to: item.id) }
+                        Button(tag.name) { model.assignTag(tag.id, to: groupIDs) }
                     }
                 }
             }
-            Button("Mark Done (Archive)") { model.archive([item.id]) }
-            Button("Delete", role: .destructive) { model.delete([item.id]) }
+            Button(L("Mark Done")) { model.archive(groupIDs) }
+            Button(L("Delete"), role: .destructive) { model.delete(groupIDs) }
         }
         .background(
             GeometryReader { proxy in
